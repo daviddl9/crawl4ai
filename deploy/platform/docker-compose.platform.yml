@@ -1,0 +1,71 @@
+# Shared configuration for all C4AI nodes
+x-base-config: &base-config
+  image: ${IMAGE:-unclecode/crawl4ai:${TAG:-latest}}
+  volumes:
+    - /dev/shm:/dev/shm
+    - ./data:/app/platform-data
+    - ./credits:/app/platform/credits
+    - ./usage_logging:/app/platform/usage_logging
+    - ../docker/server.py:/app/server.py:ro
+  deploy:
+    resources:
+      limits:
+        memory: 4G
+      reservations:
+        memory: 1G
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "curl", "-f", "http://localhost:11235/health"]
+    interval: 30s
+    timeout: 10s
+    retries: 3
+    start_period: 40s
+
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: c4ai-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      c4ai-01:
+        condition: service_healthy
+      c4ai-02:
+        condition: service_healthy
+      c4ai-03:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  c4ai-01:
+    <<: *base-config
+    container_name: c4ai-01
+    environment:
+      - C4AI_NODE_ID=c4ai-01
+      - C4AI_PLATFORM_ENABLED=true
+    ports:
+      - "11235:11235"
+
+  c4ai-02:
+    <<: *base-config
+    container_name: c4ai-02
+    environment:
+      - C4AI_NODE_ID=c4ai-02
+      - C4AI_PLATFORM_ENABLED=true
+    ports:
+      - "11236:11235"
+
+  c4ai-03:
+    <<: *base-config
+    container_name: c4ai-03
+    environment:
+      - C4AI_NODE_ID=c4ai-03
+      - C4AI_PLATFORM_ENABLED=true
+    ports:
+      - "11237:11235"

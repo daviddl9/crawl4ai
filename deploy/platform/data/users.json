@@ -1,0 +1,14 @@
+{
+  "test_user": {
+    "token": "test_token_123",
+    "credits_remaining": 78
+  },
+  "demo_user": {
+    "token": "demo_token_456",
+    "credits_remaining": 50
+  },
+  "limited_user": {
+    "token": "limited_token_789",
+    "credits_remaining": 5
+  }
+}

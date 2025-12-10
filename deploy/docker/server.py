@@ -223,6 +223,37 @@ def _setup_security(app_: FastAPI):
 
 _setup_security(app)
 
+# ───────────────── platform middleware setup ─────────────────
+PLATFORM_ENABLED = os.environ.get("C4AI_PLATFORM_ENABLED", "false").lower() == "true"
+
+
+def _setup_platform(app_: FastAPI):
+    """Setup platform middlewares for auth, credits, and usage logging."""
+    if not PLATFORM_ENABLED:
+        return
+
+    # Add platform module path (absolute path for container environment)
+    platform_path = "/app/platform"
+    if platform_path not in sys.path:
+        sys.path.insert(0, platform_path)
+
+    try:
+        from credits.credit_middleware import CreditMiddleware
+        from usage_logging.usage_middleware import UsageMiddleware
+
+        # Order matters: usage wraps credit (usage runs first, credit runs second)
+        # This ensures timing captures full request including auth
+        store_path = os.environ.get(
+            "C4AI_CREDIT_STORE_PATH", "/app/platform-data/users.json"
+        )
+        app_.add_middleware(CreditMiddleware, store_path=store_path)
+        app_.add_middleware(UsageMiddleware)
+    except ImportError as e:
+        logging.warning(f"Platform middlewares not available: {e}")
+
+
+_setup_platform(app)
+
 if config["observability"]["prometheus"]["enabled"]:
     Instrumentator().instrument(app).expose(app)
 
@@ -577,7 +608,35 @@ def get_hook_example(hook_point: str) -> str:
 
 @app.get(config["observability"]["health_check"]["endpoint"])
 async def health():
-    return {"status": "ok", "timestamp": time.time(), "version": __version__}
+    node_id = os.environ.get("C4AI_NODE_ID", "unknown")
+    return {"status": "ok", "timestamp": time.time(), "version": __version__, "node_id": node_id}
+
+
+# ───────────────── platform admin endpoints ─────────────────
+if PLATFORM_ENABLED:
+    @app.get("/admin/usage")
+    async def get_usage(limit: int = 100):
+        """Get recent usage log entries."""
+        try:
+            platform_path = "/app/platform"
+            if platform_path not in sys.path:
+                sys.path.insert(0, platform_path)
+            from usage_logging.usage_logger import usage_logger
+            return {"entries": usage_logger.get_recent(limit)}
+        except ImportError:
+            return {"error": "Usage logger not available", "entries": []}
+
+    @app.get("/admin/usage/stats")
+    async def get_usage_stats():
+        """Get aggregated usage statistics."""
+        try:
+            platform_path = "/app/platform"
+            if platform_path not in sys.path:
+                sys.path.insert(0, platform_path)
+            from usage_logging.usage_logger import usage_logger
+            return usage_logger.get_stats()
+        except ImportError:
+            return {"error": "Usage logger not available"}
 
 
 @app.get(config["observability"]["prometheus"]["endpoint"])
